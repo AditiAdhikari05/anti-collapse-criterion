@@ -12,3 +12,10 @@ figures/
 */*.ipynb
 *.ipynb
 .claude
+
+# our additions
+checkpoints/
+dataset_cache/
+embeddings/
+*.ext3
+*.sif

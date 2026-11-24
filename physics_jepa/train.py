@@ -24,11 +24,14 @@ from .utils.misc import distprint
 from .utils.train_utils import ddp_setup, gather_losses_and_report
 from .utils.model_summary import summarize_convs
 from .attentive_pooler import AttentiveClassifier
+from .utils.checkpoint import seed_everything, save_last_checkpoint, load_last_checkpoint, get_or_create_wandb_id
 
 class Trainer:
     def __init__(self, cfg, stage="train"):
         self.cfg = cfg
         self.train_cfg = cfg[stage]
+        self.seed = self.train_cfg.get("seed", 0)
+        seed_everything(self.seed)
 
         if self.cfg.model.get("vit_equivalency", None) == 'tiny':
             assert self.cfg.model.dims[-1] == 384, "dims must be [48, 96, 192, 384] for tiny vit equivalency"
@@ -71,10 +74,17 @@ class Trainer:
         run_name = f"{self.cfg.dataset.name}-{self.cfg.dataset.num_frames}frames-{self.cfg.model.name}-{self.cfg.model.objective}"
         if self.train_cfg.get("run_name", None) is not None:
             run_name = f"{run_name}-{self.train_cfg.run_name}"
+        # resume=true: fixed run dir (no timestamp) so a requeued job finds its own last.pt
+        self.run_dir = Path(self.cfg.out_path) / run_name if self.train_cfg.get("resume", False) else None
         if self.rank == 0 and not self.cfg.dry_run:
+            resume_kwargs = {}
+            if self.run_dir is not None:
+                resume_kwargs = dict(id=get_or_create_wandb_id(self.run_dir), resume="allow")
             wandb.init(project="physics-jepa" if 'seed' not in self.cfg.out_path else "physics-jepa-seeds",
                 name=run_name,
-                config=OmegaConf.to_container(self.cfg))
+                config=OmegaConf.to_container(self.cfg),
+                **resume_kwargs)
+            distprint(f"seed: {self.seed}", local_rank=self.rank)
 
         self.training_loop(model_components, loss_fn, optimizer, run_name)
 
@@ -122,10 +132,17 @@ class Trainer:
         date_str = datetime.datetime.now().strftime('%Y-%m-%d_%H-%M-%S')
         out_path = Path(self.cfg.out_path) / f"{run_name}_{date_str}"
 
+        start_epoch = 0
+        if self.run_dir is not None:
+            out_path = self.run_dir
+            start_epoch = load_last_checkpoint(out_path, model_components, optimizer, lr_scheduler,
+                                               map_location=f"cuda:{self.rank}")
+            distprint(f"resume: run dir {out_path}, starting at epoch {start_epoch}", local_rank=self.rank)
+
         if self.rank == 0:
-            epochs = tqdm(range(self.train_cfg.num_epochs))
+            epochs = tqdm(range(start_epoch, self.train_cfg.num_epochs), initial=start_epoch, total=self.train_cfg.num_epochs)
         else:
-            epochs = range(self.train_cfg.num_epochs)
+            epochs = range(start_epoch, self.train_cfg.num_epochs)
 
         for epoch in epochs:
             if self.train_cfg.get("not_from_embeddings", False): # compute embeddings at each epoch
@@ -187,9 +204,9 @@ class Trainer:
                 if self.train_cfg.get("save_every_steps", None) is not None and i % self.train_cfg.save_every_steps == 0:
                     distprint(f"save_every_steps: {self.train_cfg.save_every_steps}, i: {i}", local_rank=self.rank)
                     if self.rank == 0:
-                        if not out_path.exists():
-                            out_path.mkdir(parents=True)
-                            cfg_path = out_path / f"config.yaml"
+                        cfg_path = out_path / f"config.yaml"
+                        if not cfg_path.exists():
+                            out_path.mkdir(parents=True, exist_ok=True)
                             OmegaConf.save(self.cfg, cfg_path)
                         for component in model_components:
                             torch.save(component.state_dict(), out_path / f"{component.__class__.__name__}_step{i}.pth")
@@ -206,12 +223,16 @@ class Trainer:
                 distprint(f"Epoch {epoch} val loss: {val_losses_dict['val/loss']}", local_rank=self.rank)
 
             if self.rank == 0 and (epoch+1) % self.train_cfg.save_every == 0 and epoch > 0:
-                if not out_path.exists():
-                    out_path.mkdir(parents=True)
-                    cfg_path = out_path / f"config.yaml"
+                cfg_path = out_path / f"config.yaml"
+                if not cfg_path.exists():
+                    out_path.mkdir(parents=True, exist_ok=True)
                     OmegaConf.save(self.cfg, cfg_path)
                 for i, component in enumerate(model_components):
                     torch.save(component.state_dict(), out_path / f"{component.__class__.__name__}_{epoch}.pth")
+
+            if self.rank == 0 and self.run_dir is not None:
+                save_last_checkpoint(out_path, model_components, optimizer, lr_scheduler, epoch)
+                distprint(f"epoch {epoch}: saved {out_path / 'last.pt'}", local_rank=self.rank)
 
         distprint(f"all checkpoints saved to {out_path}", local_rank=self.rank)
 
