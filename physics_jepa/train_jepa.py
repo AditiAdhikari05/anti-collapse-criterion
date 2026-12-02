@@ -24,6 +24,8 @@ class JepaTrainer(Trainer):
         return pred, loss_dict
 
 if __name__ == "__main__":
+    import multiprocessing as mp
+    mp.set_start_method("fork", force=True)
     parser = argparse.ArgumentParser()
     parser.add_argument("config", type=str, default=f"{Path(__file__).parent.parent}/configs/train_grayscott.yml")
     parser.add_argument("overrides", nargs="*")
