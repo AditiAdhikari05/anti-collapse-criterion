@@ -28,7 +28,7 @@ df -h "$DEST"
 # We skip the gif/ previews and the notebook; we keep data/ and the yaml files.
 run_in_env "HF=\$(command -v hf || command -v huggingface-cli) && \
     \$HF download polymathic-ai/active_matter --repo-type dataset \
-    --local-dir $DEST --include 'data/*' '*.yaml' --max-workers 8"
+    --local-dir $DEST --include 'data/*' --include '*.yaml' --max-workers 8"
 
 echo "download finished ($(date))"
 du -sh "$DEST"/data/*
