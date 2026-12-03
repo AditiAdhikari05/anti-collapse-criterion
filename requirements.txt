@@ -14,3 +14,4 @@ psutil>=5.0.0
 ruamel.yaml>=0.17.0
 the-well
 huggingface_hub>=0.34
+matplotlib>=3.5

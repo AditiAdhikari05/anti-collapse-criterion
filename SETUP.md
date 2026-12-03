@@ -201,7 +201,54 @@ SEED=1 sbatch --job-name=vicreg-s1 scripts/train.slurm vicreg-s1
 | `scontrol requeue <jobid>` | Requeue by hand (tests resume) |
 | `ls /scratch/$USER/logs/` | All job logs |
 
-## 8. Git workflow
+## 8. Evaluating checkpoints (linear probe, kNN, collapse metrics)
+
+[scripts/evaluate.py](scripts/evaluate.py) takes any trained encoder and measures how good its representation is. It also checks the representation for collapse. For each run it:
+- Freezes the encoder and embeds every window of train and val. The encoder's 128 × 14 × 14 output map is mean-pooled to one 128-number vector.
+- Z-scores α and ζ with the **train** mean and std.
+- Fits a **linear probe** (one linear layer, MSE, solved exactly) and **kNN regression** for α and ζ separately. Both are fit on train, and their settings are picked on val.
+- Computes **RankMe**, the **eigenvalue spectrum** of the embedding covariance (log plot), and the **std of each dimension**.
+
+**One-time step:** the plots need `matplotlib`. Install it into the overlay when none of your jobs are running:
+
+```bash
+apptainer exec --overlay /scratch/$USER/overlay-jepa.ext3:rw /share/apps/images/<image>.sif \
+    /bin/bash -c "source /ext3/env.sh && pip install 'matplotlib>=3.5'"
+```
+
+**Run it on the three baselines.** Use the folder of whoever trained them:
+
+```bash
+C=/scratch/<owner-netid>/checkpoints/active_matter-4frames-cnn-jepa
+sbatch scripts/eval.slurm $C-noreg $C-vicreg $C-sigreg
+```
+
+If the checkpoints are in a teammate's scratch, the owner gives you read access once:
+
+```bash
+setfacl -m u:<your-netid>:x /scratch/$USER /scratch/$USER/checkpoints
+setfacl -R -m u:<your-netid>:rX /scratch/$USER/checkpoints
+```
+
+**Results** go to `/scratch/$USER/eval_results/`:
+- `summary.md` / `summary.csv`: one table with all runs.
+- `spectrum.png`: eigenvalue spectrum, one line per run.
+- `per_dim_std.png`: per-dimension std, one line per run.
+- `<run>/metrics.json`: every number, including the ridge λ and k that were picked.
+
+**Adding a new method later** (for example our own criterion) adds it to the same table and plots:
+
+```bash
+sbatch scripts/eval.slurm /scratch/<netid>/checkpoints/<run-folder> --names mymethod
+```
+
+Other options:
+- `--test` also reports the test split. Use it **only for the final evaluation** (brief, rule 5).
+- `--limit 200` is a quick 2-minute check.
+- `--plots-only` redraws the table and plots without a GPU.
+- A run can be a folder (its newest `ConvEncoder_<epoch>.pth` is used), a specific `ConvEncoder_<epoch>.pth`, or a `last.pt` file.
+
+## 9. Git workflow
 
 ```bash
 git checkout main && git pull
