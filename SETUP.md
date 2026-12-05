@@ -16,10 +16,13 @@ Throughout, `$USER` is your NetID. On the cluster the shell fills it in for you.
 ## 1. Log in and open a terminal
 
 1. Turn on the NYU VPN if you are off campus.
-2. Open Open OnDemand (OOD): <https://ood-burst-001.hpc.nyu.edu/> and log in with your NetID.
-3. Open a terminal. Use **Clusters → Shell access**, or start a Jupyter session and choose **File → New → Terminal**.
+2. Open Open OnDemand (OOD): <https://ood.burst.hpc.nyu.edu/> and log in with your NetID. If the login page fails, try a private/incognito window.
+3. Open a terminal **inside a Jupyter session**. The course gives cluster access only this way: **Clusters → Shell access** just says "Your connection to the remote server has been terminated."
+   - **Interactive Apps → Jupyter**: account `ds_ga_1008_002-2026fa`, partition `n2c48m24` (CPU, enough for everything except training and eval), a few hours. Click **Launch**, wait for **Running**, then **Connect to Jupyter**.
+   - In Jupyter: **File → New → Terminal**.
+   - Do not hold a GPU partition for setup: GPU nodes with low use for 20 minutes are shut down automatically.
 
-Every command below goes into that terminal.
+Every command below goes into that terminal. You can also run `sbatch` from it.
 
 ## 2. Clone the repo into scratch
 
@@ -47,12 +50,7 @@ The folder **must** be `/scratch/$USER/anti-collapse-criterion`, because the scr
 
 We run Python inside a container (Apptainer). Our conda environment is stored in an "overlay" file, which acts as a writable disk for the container.
 
-Start a CPU session first, so you are not installing packages on the login node:
-
-```bash
-srun --account=ds_ga_1008_002-2026fa --partition=n2c48m24 \
-     --cpus-per-task=4 --mem=16G --time=02:00:00 --pty /bin/bash
-```
+Your Jupyter terminal from step 1 already runs on a CPU node, so you can install here directly. (If you are ever on a login node instead, start a CPU session first with `srun --account=ds_ga_1008_002-2026fa --partition=n2c48m24 --cpus-per-task=4 --mem=16G --time=02:00:00 --pty /bin/bash`.)
 
 **3a. Make the overlay file:**
 
@@ -75,7 +73,7 @@ Pick a CUDA 12 Ubuntu 22.04 image, for example `cuda12.1.1-cudnn8.9.0-devel-ubun
 **3c. Install conda and the packages inside the overlay.** Replace `<image>.sif` with the file you picked:
 
 ```bash
-apptainer exec --overlay /scratch/$USER/overlay-jepa.ext3:rw /share/apps/images/<image>.sif /bin/bash
+singularity exec --overlay /scratch/$USER/overlay-jepa.ext3:rw /share/apps/images/<image>.sif /bin/bash
 ```
 
 You are now inside the container, and the prompt changes to `Apptainer>`. Run:
@@ -103,8 +101,7 @@ python -c "import torch, the_well, hydra, wandb; print('ok', torch.__version__)"
 
 ```bash
 wandb login
-exit      # leave the container
-exit      # leave the CPU session
+exit      # leave the container (only if you used srun: run exit once more to leave that session)
 ```
 
 The key is saved in `~/.netrc`, so every job you submit is logged in too. To log runs into our shared team project, uncomment the `WANDB_ENTITY` line in [scripts/cluster_env.sh](scripts/cluster_env.sh).
@@ -212,7 +209,7 @@ SEED=1 sbatch --job-name=vicreg-s1 scripts/train.slurm vicreg-s1
 **One-time step:** the plots need `matplotlib`. Install it into the overlay when none of your jobs are running:
 
 ```bash
-apptainer exec --overlay /scratch/$USER/overlay-jepa.ext3:rw /share/apps/images/<image>.sif \
+singularity exec --overlay /scratch/$USER/overlay-jepa.ext3:rw /share/apps/images/<image>.sif \
     /bin/bash -c "source /ext3/env.sh && pip install 'matplotlib>=3.5'"
 ```
 

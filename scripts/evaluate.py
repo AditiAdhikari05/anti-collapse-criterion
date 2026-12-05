@@ -107,6 +107,11 @@ def load_encoder(encoder_file: Path, cfg, device):
 
 
 def default_name(encoder_file: Path) -> str:
+    # files like checkpoints/baselines/vicreg_ConvEncoder_29.pth -> "vicreg"
+    m = re.fullmatch(r"(.+?)_ConvEncoder_\d+\.pth", encoder_file.name)
+    if m:
+        return m.group(1)
+    # run folders like active_matter-4frames-cnn-jepa-vicreg/ConvEncoder_29.pth -> "vicreg"
     run_dir = encoder_file.parent.name
     return re.sub(r"^.*-jepa-", "", run_dir) or run_dir
 
