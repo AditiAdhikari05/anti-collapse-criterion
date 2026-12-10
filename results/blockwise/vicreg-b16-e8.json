@@ -1,0 +1,95 @@
+{
+ "name": "vicreg-b16-e8",
+ "encoder_file": "/scratch/ae2417/checkpoints/active_matter-4frames-cnn-jepa-vicreg-b16/ConvEncoder_7.pth",
+ "label_names": [
+  "alpha",
+  "zeta"
+ ],
+ "n_windows": {
+  "train": 12950,
+  "val": 1776
+ },
+ "limit": null,
+ "val_mse_predict_mean": {
+  "alpha": 0.7717392444610596,
+  "zeta": 0.8589963912963867
+ },
+ "features": {
+  "ch0-7": {
+   "n_channels": 8,
+   "linear": {
+    "alpha": {
+     "val_mse": 0.30950214219744,
+     "ridge_lambda": 0.1,
+     "train_mse": 0.3420807347921258
+    },
+    "zeta": {
+     "val_mse": 0.7110058406781804,
+     "ridge_lambda": 0.1,
+     "train_mse": 0.8568290017079949
+    }
+   },
+   "knn": {
+    "alpha": {
+     "val_mse": 0.07269128163390054,
+     "k": 5
+    },
+    "zeta": {
+     "val_mse": 0.6676478641084165,
+     "k": 50
+    }
+   }
+  },
+  "ch8-127": {
+   "n_channels": 120,
+   "linear": {
+    "alpha": {
+     "val_mse": 0.060554041234707624,
+     "ridge_lambda": 0.001,
+     "train_mse": 0.07426671599804385
+    },
+    "zeta": {
+     "val_mse": 0.38894443154900493,
+     "ridge_lambda": 0.0,
+     "train_mse": 0.44466403437922186
+    }
+   },
+   "knn": {
+    "alpha": {
+     "val_mse": 0.05209316859198669,
+     "k": 3
+    },
+    "zeta": {
+     "val_mse": 0.44792043683381955,
+     "k": 10
+    }
+   }
+  },
+  "all128": {
+   "n_channels": 128,
+   "linear": {
+    "alpha": {
+     "val_mse": 0.058881966310812654,
+     "ridge_lambda": 0.001,
+     "train_mse": 0.07315371280901842
+    },
+    "zeta": {
+     "val_mse": 0.3863425153015976,
+     "ridge_lambda": 0.0,
+     "train_mse": 0.4431543084951417
+    }
+   },
+   "knn": {
+    "alpha": {
+     "val_mse": 0.053069915588618025,
+     "k": 3
+    },
+    "zeta": {
+     "val_mse": 0.45408121580997673,
+     "k": 10
+    }
+   }
+  }
+ },
+ "evaluated_at": "2026-12-09 19:01:31"
+}
