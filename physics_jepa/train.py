@@ -24,6 +24,7 @@ from .utils.misc import distprint
 from .utils.train_utils import ddp_setup, gather_losses_and_report
 from .utils.model_summary import summarize_convs
 from .attentive_pooler import AttentiveClassifier
+from .utils.warmup_fix import warmup_fix_steps
 from .utils.checkpoint import seed_everything, save_last_checkpoint, load_last_checkpoint, get_or_create_wandb_id
 
 class Trainer:
@@ -108,6 +109,9 @@ class Trainer:
             min_lr = self.train_cfg.get("min_lr", 1e-6)
             warmup_steps_from_epochs = self.train_cfg.get("lr_scheduler_warmup_epochs", 0) * len(self.train_loader) if isinstance(self.train_loader.dataset, IterableDataset) else 0
             warmup_steps = max(self.train_cfg.get("lr_scheduler_warmup_steps", 0), warmup_steps_from_epochs)
+            # opt-in (++train.warmup_fix_epochs, default 0 = off): linear warm-up for the fixed-SIGReg runs
+            warmup_steps = warmup_fix_steps(self.train_cfg, self.train_cfg.steps if 'steps' in self.train_cfg else len(self.train_loader),
+                                            grad_accum_steps, warmup_steps)
             warmup_updates = (warmup_steps + grad_accum_steps - 1) // grad_accum_steps
             total_updates = (steps + grad_accum_steps - 1) // grad_accum_steps
             
@@ -124,6 +128,8 @@ class Trainer:
                 start_warmup_value=min_lr
             )
         else:
+            if self.train_cfg.get("warmup_fix_epochs", 0):
+                raise ValueError("++train.warmup_fix_epochs needs train.lr_scheduler=cosine")
             lr_scheduler = None
 
         if not self.is_iterable_dataset:
@@ -222,6 +228,9 @@ class Trainer:
             if val_losses_dict is not None:
                 distprint(f"Epoch {epoch} val loss: {val_losses_dict['val/loss']}", local_rank=self.rank)
 
+            if self.train_cfg.get("collapse_diag", False) and self.rank == 0:  # opt-in, logging only
+                self.log_collapse_diag(model_components[0], epoch)
+
             if self.rank == 0 and (epoch+1) % self.train_cfg.save_every == 0 and epoch > 0:
                 cfg_path = out_path / f"config.yaml"
                 if not cfg_path.exists():
@@ -235,6 +244,18 @@ class Trainer:
                 distprint(f"epoch {epoch}: saved {out_path / 'last.pt'}", local_rank=self.rank)
 
         distprint(f"all checkpoints saved to {out_path}", local_rank=self.rank)
+
+    def log_collapse_diag(self, encoder, epoch):
+        from .diagnostics import select_fixed_windows, embed_windows, collapse_diagnostics
+        if getattr(self, "_diag_windows", None) is None:
+            ds = self.val_loader.dataset
+            self._diag_windows = select_fixed_windows(ds, self.train_cfg.get("diag_clips", 16), self.train_cfg.get("diag_windows", 8))
+        z, clip_ids, token_var = embed_windows(encoder, self.val_loader.dataset, self._diag_windows, self.rank)
+        d = collapse_diagnostics(z, clip_ids, token_var)
+        distprint(f"epoch {epoch} collapse diag ({len(z)} windows, {len(set(clip_ids))} clips): " +
+                  ", ".join(f"{k}={v:.4g}" for k, v in d.items()), local_rank=self.rank)
+        if not self.cfg.dry_run:
+            wandb.log({f"diag/{k}": v for k, v in d.items()} | {"diag/epoch": epoch})
 
     def step(self, batch, model_components, loss_fn, device, log=False):
         if 'context' in batch: # B C T H W
@@ -373,6 +394,9 @@ class Trainer:
             from .model import vicreg_loss_bcs
             from functools import partial
             loss_fn = partial(vicreg_loss_bcs, sim_coeff=self.train_cfg.sim_coeff, bcs_coeff=self.train_cfg.bcs_coeff, num_slices=self.train_cfg.num_slices)
+        elif 'loss' in self.cfg.model and self.cfg.model.loss == 'gaussian_matching_fixed':
+            from .regularizers.sigreg_fixed import FixedSIGRegLoss
+            loss_fn = FixedSIGRegLoss(self.train_cfg.sim_coeff, self.train_cfg.bcs_coeff, self.train_cfg.num_slices)
 
         if self.world_size > 1:
             for component in model_components:
