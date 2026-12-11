@@ -1,0 +1,60 @@
+Epoch 0 val loss: 11.659516334533691
+epoch 0 collapse diag (128 windows, 16 clips): std_mean=0.0726, std_min=0.05977, std_max=0.1019, dims_std_below_0.01=0, rankme=86.79, top_eig_share=0.1315, between_traj_share=0.1193, between_clip_share_patch=0.005621
+Epoch 1 val loss: 6.188933849334717
+epoch 1 collapse diag (128 windows, 16 clips): std_mean=0.09152, std_min=0.06274, std_max=0.4084, dims_std_below_0.01=0, rankme=84.49, top_eig_share=0.5575, between_traj_share=0.1156, between_clip_share_patch=0.01178
+Epoch 2 val loss: 5.998653888702393
+epoch 2 collapse diag (128 windows, 16 clips): std_mean=0.1041, std_min=0.06119, std_max=0.5706, dims_std_below_0.01=0, rankme=70.95, top_eig_share=0.72, between_traj_share=0.1359, between_clip_share_patch=0.02177
+Epoch 3 val loss: 6.150513172149658
+epoch 3 collapse diag (128 windows, 16 clips): std_mean=0.1249, std_min=0.06353, std_max=0.8712, dims_std_below_0.01=0, rankme=53.81, top_eig_share=0.5153, between_traj_share=0.4075, between_clip_share_patch=0.03395
+Epoch 4 val loss: 6.229853630065918
+epoch 4 collapse diag (128 windows, 16 clips): std_mean=0.1351, std_min=0.06425, std_max=0.9717, dims_std_below_0.01=0, rankme=49.52, top_eig_share=0.404, between_traj_share=0.4757, between_clip_share_patch=0.03968
+Epoch 5 val loss: 6.188964366912842
+epoch 5 collapse diag (128 windows, 16 clips): std_mean=0.1386, std_min=0.06316, std_max=1.07, dims_std_below_0.01=0, rankme=43.93, top_eig_share=0.3549, between_traj_share=0.4448, between_clip_share_patch=0.04958
+Epoch 6 val loss: 6.2537455558776855
+epoch 6 collapse diag (128 windows, 16 clips): std_mean=0.1403, std_min=0.06391, std_max=1.043, dims_std_below_0.01=0, rankme=39.64, top_eig_share=0.3602, between_traj_share=0.3985, between_clip_share_patch=0.05963
+Epoch 7 val loss: 6.263747215270996
+epoch 7 collapse diag (128 windows, 16 clips): std_mean=0.1426, std_min=0.05784, std_max=1.16, dims_std_below_0.01=0, rankme=34.65, top_eig_share=0.3537, between_traj_share=0.3825, between_clip_share_patch=0.06611
+Epoch 8 val loss: 6.2916717529296875
+epoch 8 collapse diag (128 windows, 16 clips): std_mean=0.1442, std_min=0.05677, std_max=1.172, dims_std_below_0.01=0, rankme=31.96, top_eig_share=0.3386, between_traj_share=0.3846, between_clip_share_patch=0.0671
+Epoch 9 val loss: 6.414450645446777
+epoch 9 collapse diag (128 windows, 16 clips): std_mean=0.1438, std_min=0.05441, std_max=1.191, dims_std_below_0.01=0, rankme=29.9, top_eig_share=0.3516, between_traj_share=0.394, between_clip_share_patch=0.07061
+Epoch 10 val loss: 6.262506484985352
+epoch 10 collapse diag (128 windows, 16 clips): std_mean=0.1404, std_min=0.04825, std_max=1.142, dims_std_below_0.01=0, rankme=28.41, top_eig_share=0.3238, between_traj_share=0.3909, between_clip_share_patch=0.06813
+Epoch 11 val loss: 6.185504913330078
+epoch 11 collapse diag (128 windows, 16 clips): std_mean=0.1396, std_min=0.05096, std_max=1.192, dims_std_below_0.01=0, rankme=27.35, top_eig_share=0.3285, between_traj_share=0.3907, between_clip_share_patch=0.06857
+Epoch 12 val loss: 6.177667617797852
+epoch 12 collapse diag (128 windows, 16 clips): std_mean=0.1429, std_min=0.04749, std_max=1.242, dims_std_below_0.01=0, rankme=26.12, top_eig_share=0.3328, between_traj_share=0.3974, between_clip_share_patch=0.07237
+Epoch 13 val loss: 5.975636005401611
+epoch 13 collapse diag (128 windows, 16 clips): std_mean=0.1415, std_min=0.04689, std_max=1.236, dims_std_below_0.01=0, rankme=24.55, top_eig_share=0.3707, between_traj_share=0.3825, between_clip_share_patch=0.07494
+Epoch 14 val loss: 5.865298271179199
+epoch 14 collapse diag (128 windows, 16 clips): std_mean=0.1423, std_min=0.04841, std_max=1.258, dims_std_below_0.01=0, rankme=23.9, top_eig_share=0.3921, between_traj_share=0.362, between_clip_share_patch=0.07647
+Epoch 15 val loss: 5.7338690757751465
+epoch 15 collapse diag (128 windows, 16 clips): std_mean=0.1421, std_min=0.04964, std_max=1.293, dims_std_below_0.01=0, rankme=23.4, top_eig_share=0.3789, between_traj_share=0.3688, between_clip_share_patch=0.07817
+Epoch 16 val loss: 5.6188578605651855
+epoch 16 collapse diag (128 windows, 16 clips): std_mean=0.1411, std_min=0.0496, std_max=1.239, dims_std_below_0.01=0, rankme=22.95, top_eig_share=0.3723, between_traj_share=0.3704, between_clip_share_patch=0.07664
+Epoch 17 val loss: 5.538175582885742
+epoch 17 collapse diag (128 windows, 16 clips): std_mean=0.1391, std_min=0.0442, std_max=1.287, dims_std_below_0.01=0, rankme=22.21, top_eig_share=0.3626, between_traj_share=0.3845, between_clip_share_patch=0.07588
+Epoch 18 val loss: 5.4137701988220215
+epoch 18 collapse diag (128 windows, 16 clips): std_mean=0.1395, std_min=0.04514, std_max=1.228, dims_std_below_0.01=0, rankme=21.91, top_eig_share=0.3709, between_traj_share=0.3738, between_clip_share_patch=0.07791
+Epoch 19 val loss: 5.3821539878845215
+epoch 19 collapse diag (128 windows, 16 clips): std_mean=0.1379, std_min=0.04499, std_max=1.221, dims_std_below_0.01=0, rankme=21.72, top_eig_share=0.3575, between_traj_share=0.3778, between_clip_share_patch=0.07574
+Epoch 20 val loss: 5.314920425415039
+epoch 20 collapse diag (128 windows, 16 clips): std_mean=0.1345, std_min=0.04044, std_max=1.201, dims_std_below_0.01=0, rankme=21.4, top_eig_share=0.3574, between_traj_share=0.3744, between_clip_share_patch=0.07246
+Epoch 21 val loss: 5.288835048675537
+epoch 21 collapse diag (128 windows, 16 clips): std_mean=0.1367, std_min=0.03829, std_max=1.293, dims_std_below_0.01=0, rankme=21.34, top_eig_share=0.3742, between_traj_share=0.365, between_clip_share_patch=0.07655
+Epoch 22 val loss: 5.233851909637451
+epoch 22 collapse diag (128 windows, 16 clips): std_mean=0.1369, std_min=0.0403, std_max=1.231, dims_std_below_0.01=0, rankme=21.07, top_eig_share=0.3719, between_traj_share=0.3599, between_clip_share_patch=0.07536
+Epoch 23 val loss: 5.214909553527832
+epoch 23 collapse diag (128 windows, 16 clips): std_mean=0.1374, std_min=0.04015, std_max=1.238, dims_std_below_0.01=0, rankme=21.03, top_eig_share=0.3597, between_traj_share=0.3721, between_clip_share_patch=0.07588
+Epoch 24 val loss: 5.155938148498535
+epoch 24 collapse diag (128 windows, 16 clips): std_mean=0.1339, std_min=0.03846, std_max=1.189, dims_std_below_0.01=0, rankme=20.78, top_eig_share=0.3532, between_traj_share=0.3774, between_clip_share_patch=0.07267
+Epoch 25 val loss: 5.166377544403076
+epoch 25 collapse diag (128 windows, 16 clips): std_mean=0.1356, std_min=0.03864, std_max=1.195, dims_std_below_0.01=0, rankme=20.77, top_eig_share=0.3658, between_traj_share=0.3673, between_clip_share_patch=0.0747
+Epoch 26 val loss: 5.118985652923584
+epoch 26 collapse diag (128 windows, 16 clips): std_mean=0.1342, std_min=0.03832, std_max=1.192, dims_std_below_0.01=0, rankme=20.64, top_eig_share=0.3629, between_traj_share=0.3703, between_clip_share_patch=0.07397
+Epoch 27 val loss: 5.12080192565918
+epoch 27 collapse diag (128 windows, 16 clips): std_mean=0.1358, std_min=0.03747, std_max=1.209, dims_std_below_0.01=0, rankme=20.55, top_eig_share=0.366, between_traj_share=0.3686, between_clip_share_patch=0.07557
+Epoch 28 val loss: 5.11634635925293
+epoch 28 collapse diag (128 windows, 16 clips): std_mean=0.1356, std_min=0.03794, std_max=1.213, dims_std_below_0.01=0, rankme=20.57, top_eig_share=0.369, between_traj_share=0.3645, between_clip_share_patch=0.07558
+Epoch 29 val loss: 5.1062774658203125
+epoch 29 collapse diag (128 windows, 16 clips): std_mean=0.1349, std_min=0.03823, std_max=1.201, dims_std_below_0.01=0, rankme=20.55, top_eig_share=0.3666, between_traj_share=0.3687, between_clip_share_patch=0.07497
