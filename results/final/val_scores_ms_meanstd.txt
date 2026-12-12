@@ -1,0 +1,13 @@
+/scratch/fa2788/embeddings/trajregwA0_ms_meanstd.npz  4    0.0074    0.1304  0.0689  0.001  0.0133  0.2499  0.1316  10
+/scratch/fa2788/embeddings/vicreg16_ms_meanstd.npz  4    0.0142    0.1719  0.0931    0.1  0.0570  0.2589  0.1579  10
+/scratch/fa2788/embeddings/vicreg30_ms_meanstd.npz  4    0.0165    0.1782  0.0974      1  0.0746  0.3155  0.1950  10
+/scratch/fa2788/embeddings/random_ms_meanstd.npz  4    0.0103    0.1473  0.0788  0.001  0.0232  0.2695  0.1464   5
+/scratch/fa2788/embeddings/trajreg_ms_meanstd.npz  4    0.0084    0.1450  0.0767    0.1  0.0132  0.2651  0.1392  10
+/scratch/fa2788/embeddings/wA0e29_ms_meanstd.npz  4    0.0107    0.1641  0.0874    0.1  0.0334  0.2353  0.1344  10
+/scratch/fa2788/embeddings/wA0e21_ms_meanstd.npz  4    0.0103    0.1669  0.0886   0.01  0.0334  0.2346  0.1340  10
+/scratch/fa2788/embeddings/wA0e13_ms_meanstd.npz  4    0.0072    0.1645  0.0858   0.01  0.0213  0.2308  0.1261  10
+/scratch/fa2788/embeddings/wA0s3e29_ms_meanstd.npz  4    0.0107    0.1533  0.0820    0.1  0.0349  0.2137  0.1243  10
+/scratch/fa2788/embeddings/fullE29_ms_meanstd.npz  4    0.0082    0.1609  0.0846   0.01  0.0172  0.2396  0.1284  20
+/scratch/fa2788/embeddings/fullE13_ms_meanstd.npz  4    0.0076    0.1635  0.0855  0.001  0.0132  0.2430  0.1281  10
+/scratch/fa2788/embeddings/wA0e7_ms_meanstd.npz  4    0.0071    0.1405  0.0738   0.01  0.0170  0.2447  0.1308  20
+/scratch/fa2788/embeddings/wA0e5_ms_meanstd.npz  4    0.0069    0.1393  0.0731   0.01  0.0136  0.2644  0.1390  10

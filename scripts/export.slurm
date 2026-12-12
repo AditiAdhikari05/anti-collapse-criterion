@@ -25,7 +25,7 @@ for c in "$@"; do CKPTS+=(--ckpt "$c"); done
 
 echo "export job $SLURM_JOB_ID on $(hostname), $(date)"
 run_in_env python scripts/export_embeddings.py --data "$DATA" --out "$OUT" \
-    --workers 16 --batch-size 32 "${CKPTS[@]}"
+    --workers 4 --batch-size 8 "${CKPTS[@]}"
 
 echo "=== VAL scores (lower is better) ==="
 files=()
