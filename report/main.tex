@@ -1,0 +1,383 @@
+%% NoCollapse: final report, DS-GA 1008 Deep Learning, Fall 2026
+%% Build: latexmk -pdf main.tex   (or upload this folder to Overleaf)
+\documentclass{article}
+
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{subcaption}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{hyperref}
+\newcommand{\theHalgorithm}{\arabic{algorithm}}
+
+\usepackage[preprint]{icml2026}
+\makeatletter
+\renewcommand{\ICML@preprint}{\textit{DS-GA 1008 Deep Learning, Fall 2026. Final project report.}}
+\makeatother
+
+\usepackage{amsmath,amssymb,mathtools,amsthm}
+\usepackage[capitalize,noabbrev]{cleveref}
+\usepackage{xcolor}
+\definecolor{ourblue}{HTML}{257de0}
+\newcommand{\best}[1]{\textbf{#1}}
+\newcommand{\LA}{\mathcal{L}_A}
+\newcommand{\Lvar}{\mathcal{L}_{\mathrm{var}}}
+\newcommand{\Lcov}{\mathcal{L}_{\mathrm{cov}}}
+\newcommand{\Lpred}{\mathcal{L}_{\mathrm{pred}}}
+
+\icmltitlerunning{TrajReg: a trajectory-level anti-collapse criterion for JEPAs}
+
+\begin{document}
+
+\twocolumn[
+\icmltitle{TrajReg: Regularizing What Stays Constant Along a Trajectory\\to Prevent Clip-Level Collapse in JEPAs for Active Matter}
+
+\begin{icmlauthorlist}
+\icmlauthor{Aditi Adhikari}{nyu}
+\icmlauthor{Aayan Ebrahim}{nyu}
+\icmlauthor{Fahad Abdul Rauf}{nyu}
+\end{icmlauthorlist}
+
+\icmlaffiliation{nyu}{Center for Data Science, New York University. Team \emph{NoCollapse}}
+\icmlcorrespondingauthor{aa11972, ae2417, fa2788}{nyu.edu}
+
+\icmlkeywords{JEPA, self-supervised learning, representation collapse, VICReg, SIGReg, active matter}
+
+\vskip 0.3in
+]
+
+\printAffiliationsAndNotice{}
+
+\begin{abstract}
+Joint-embedding predictive architectures (JEPAs) need an anti-collapse term, because an encoder that maps every input to the same vector predicts the future perfectly. We study this problem on the \texttt{active\_matter} simulations from The Well, where a frozen encoder must expose two hidden physical constants, the active dipole strength $\alpha$ and the steric alignment $\zeta$. Diagnosing the three provided baselines, we find that no regularization and SIGReg collapse completely, while VICReg stays healthy at the level where it is applied (individual patches) but not at the level that is evaluated (the pooled clip vector): only about 0.2\% of its pooled variance separates one clip from another. We propose \emph{TrajReg}, a small add-on to patch-level VICReg that acts on the pooled clip embedding. It uses the fact that $\alpha$ and $\zeta$ never change during a simulation: a reserved block of channels must vary, without redundancy, across clips, and may optionally be required to agree between the past and future windows of the same clip. Our best model, TrajReg without the agreement term, reaches a validation MSE of 0.050 (linear) and 0.138 (kNN), against 0.063 and 0.144 for VICReg under the same evaluation, and scores 0.059 / 0.184 on the held-out test set. We are also explicit about what did not work: an untrained encoder matches our linear score once a good parameter-free pooling is used, longer training made every method worse, and the agreement term, although it does what it is designed to do, hurts $\zeta$.
+\end{abstract}
+
+%=====================================================================
+\section{Introduction}
+%=====================================================================
+
+Self-supervised learning on physical simulations is attractive because labels are expensive and the raw fields are plentiful. A JEPA \citep{lecun2022path,assran2023ijepa} learns by prediction in representation space: an encoder $f$ embeds a context window $x$, a predictor $g$ maps that embedding to a guess of the embedding of a target window $y$, and the loss is $\|g(f(x)) - f(y)\|^2$. Because the target is itself produced by the encoder, the objective has a trivial minimum, $f(\cdot)=c$, at which the loss is exactly zero and the representation is useless. Every practical JEPA therefore adds a term $R(Z)$ on a batch of embeddings $Z$ that rules this solution out.
+
+The task in this project was to design such a term for a convolutional JEPA trained on the \texttt{active\_matter} dataset \citep{ohana2024well}, using the codebase and setup of \citet{qu2026representation}, and to show through experiments why it does or does not produce better representations than the existing options: VICReg \citep{bardes2022vicreg}, SIGReg \citep{balestriero2025lejepa}, and no regularization at all. Representations are judged by freezing the encoder and regressing $\alpha$ and $\zeta$ with a linear model and with kNN.
+
+We started by asking where the baselines actually fail. The answer shaped everything that followed. VICReg, the strongest baseline, is applied to each of the $14\times14$ spatial locations of the encoder output independently. At that level its statistics look excellent. But the probe sees a single pooled vector per clip, and after pooling, the variance that distinguishes one simulation from another almost vanishes. In other words, the criterion is satisfied at a level that the evaluation does not look at. This suggested that the useful object to regularize is the clip-level embedding, and that the physics of the dataset offers a natural signal for it: $\alpha$ and $\zeta$ are constant along a trajectory.
+
+Our contributions are:
+\begin{itemize}
+\item A diagnosis of the three baselines that separates \emph{rank collapse} (no regularization, SIGReg) from a subtler \emph{clip-level collapse} in VICReg, supported by RankMe \citep{garrido2023rankme}, eigenvalue spectra, and a between-clip variance decomposition (\cref{sec:diagnosis}).
+\item TrajReg, a label-free, clip-level criterion that adds a variance hinge, a decorrelation term and an optional past/future agreement term on a reserved block of pooled channels (\cref{sec:method}).
+\item A set of controlled experiments and ablations: the agreement term, batch size, training length, seeds, and an untrained-encoder control, all evaluated with the official scoring script (\cref{sec:results}).
+\item A finding about evaluation itself: how the $128\times14\times14$ feature map is summarized into one vector changes the error by a factor of four, and it does so for every encoder, including an untrained one (\cref{sec:pooling}).
+\end{itemize}
+
+%=====================================================================
+\section{Related Work}
+%=====================================================================
+
+\textbf{Joint-embedding methods and collapse.} Siamese self-supervised methods avoid collapse in several ways: by contrasting against negatives \citep{chen2020simclr}, by architectural asymmetry and stop-gradients \citep{grill2020byol,chen2021simsiam}, or by explicit statistics of the batch. VICReg \citep{bardes2022vicreg} keeps the standard deviation of every embedding dimension above a threshold with a hinge and penalizes off-diagonal covariance; Barlow Twins \citep{zbontar2021barlow} pushes the cross-correlation matrix toward the identity. \citet{jing2022dimensional} showed that even when complete collapse is avoided, embeddings can collapse to a low-dimensional subspace, which motivates rank-based diagnostics such as RankMe \citep{garrido2023rankme}. LeJEPA \citep{balestriero2025lejepa} replaces these heuristics with SIGReg, which tests random one-dimensional projections of the batch against an isotropic Gaussian. TrajReg borrows the hinge and covariance terms from VICReg, but changes \emph{where} they are applied.
+
+\textbf{JEPAs for video and physics.} I-JEPA \citep{assran2023ijepa} and V-JEPA \citep{bardes2024vjepa} predict masked regions in latent space for images and video. \citet{qu2026representation} apply JEPA-style training to spatiotemporal physical systems from The Well \citep{ohana2024well}, and their codebase is our starting point. Their study does not compare the three regularizers we were asked to evaluate, so our baseline numbers are our own.
+
+\textbf{Temporal invariance as a learning signal.} The idea that what changes slowly over time is what matters goes back to slow feature analysis \citep{wiskott2002sfa}. Time-contrastive networks \citep{sermanet2018tcn} use temporal proximity to define positives in video. Our agreement term is in this spirit, with the difference that the invariance is exact here: the physical parameters of a simulation are fixed by construction.
+
+\textbf{Statistics of convolutional features.} Channel means, standard deviations and Gram matrices of convolutional feature maps are a classical description of texture \citep{gatys2015texture,huang2017adain}, and random convolutional filters are known to produce surprisingly useful features \citep{jarrett2009best}. Both observations turn out to matter for interpreting our results.
+
+%=====================================================================
+\section{Setup}
+\label{sec:setup}
+%=====================================================================
+
+\textbf{Data.} \texttt{active\_matter} contains simulations of rod-like active particles in a viscous fluid. Each frame is $224\times224$ with 11 physical channels (concentration, velocity, orientation tensor and strain-rate tensor). Each simulation is governed by two constants: $\alpha$ takes 5 values and $\zeta$ takes 9, for 45 combinations. We use the fixed course splits of 8{,}750 / 1{,}200 / 1{,}300 samples, which correspond to 12{,}950 / 1{,}776 / 1{,}924 four-frame windows.
+
+\textbf{Model.} We keep the convolutional JEPA of the baseline codebase: a five-stage residual ConvEncoder (2.9M parameters) whose last stage outputs a $128\times14\times14$ map, and a convolutional predictor. The context window is 4 frames and the target window is the next 4 frames of the same clip. All runs use the codebase's configuration (\texttt{train\_activematter\_fall26.yaml}) unless stated otherwise; we changed only the regularizer, the batch size and the number of epochs. Gradients are accumulated to an effective batch of 256 clips.
+
+\textbf{Two fixes to the training loop.} While reading the code we found that the learning-rate warm-up never activates and that gradient accumulation steps one micro-batch early. We left accumulation unchanged to stay comparable with earlier runs, and added a flag (\texttt{warmup\_fix\_epochs}) that enables a short warm-up. Every comparison in \cref{sec:results} uses the same setting for all methods.
+
+\textbf{Evaluation.} We use the official \texttt{score.py} unchanged. It z-scores features and labels, fits Ridge regression (penalty chosen on validation from $10^{-3}$ to $10^2$) and kNN regression ($k\in\{5,10,20,50\}$, chosen on validation), and reports the MSE averaged over $\alpha$ and $\zeta$. Predicting the training mean gives 0.77 for $\alpha$ and 0.86 for $\zeta$. All model selection uses the validation split. The test split was scored for two files only: a backup submission and the final one.
+
+%=====================================================================
+\section{Diagnosing the Baselines}
+\label{sec:diagnosis}
+%=====================================================================
+
+We first trained the three baselines for 30 epochs at the default batch size of 8 and evaluated the mean-pooled 128-dimensional clip vector (\cref{tab:baselines}).
+
+\begin{table}[t]
+\caption{Baselines after 30 epochs (batch 8), mean-pooled 128-d clip vector, validation MSE on z-scored labels. RankMe and the top-eigenvalue share are computed on the pooled vectors. Predicting the mean scores 0.77 / 0.86.}
+\label{tab:baselines}
+\centering\small
+\setlength{\tabcolsep}{3.6pt}
+\begin{tabular}{lccccc}
+\toprule
+ & Linear & kNN & & Dead & Top-eig \\
+Method & $\alpha$ / $\zeta$ & $\alpha$ / $\zeta$ & RankMe & dims & share \\
+\midrule
+No reg. & 0.21 / 0.49 & 0.22 / 0.41 & 1.0 & 128 & 0.26 \\
+SIGReg  & 0.23 / 0.68 & 0.19 / 0.62 & 3.0 & 128 & 0.41 \\
+VICReg  & 0.14 / 0.48 & 0.12 / 0.50 & 4.7 & 2 & 0.94 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{No regularization and SIGReg collapse.} Both end with every pooled dimension dead. For SIGReg the failure happens in the first epoch: the loss settles at a constant 0.4087, the embedding is identically zero, and the gradient of the test statistic vanishes there, so training cannot escape. Two features of the configuration make this worse. The statistic is estimated from only 8 clips per step, and the implementation reuses the same random projection directions at every step. We therefore also trained a corrected SIGReg that resamples directions at each step. It stays alive for longer (RankMe 28 after 8 epochs at batch 16) but has also collapsed by epoch 30 (\cref{tab:collapse30}).
+
+\textbf{VICReg collapses at the clip level.} VICReg's patch-level statistics are healthy: all 128 channels are active, with standard deviation close to the target of 1.03. After pooling, however, the per-channel standard deviation drops to about 0.045, the effective rank is 4.7, and a single direction carries 94\% of the variance. Decomposing the variance of the patch embeddings shows that roughly 99.8\% of it lies \emph{within} clips (between patches of the same clip) and only about 0.2\% \emph{between} clips. Only the latter can carry information about $\alpha$ and $\zeta$. VICReg recovers $\alpha$, which is closely tied to the flow speed that the predictor must model anyway, but its $\zeta$ error is no better than that of the collapsed model, and its kNN error on $\zeta$ is worse.
+
+\begin{table}[t]
+\caption{Collapse after 30 epochs at batch 16 (team evaluation script, mean pooling; values differ slightly from \texttt{score.py}).}
+\label{tab:collapse30}
+\centering\small
+\begin{tabular}{lccl}
+\toprule
+Method & Val MSE $\alpha$ / $\zeta$ & RankMe & Status \\
+\midrule
+No reg.          & 0.62 / 0.85 & $\approx$1   & collapsed \\
+SIGReg           & 0.75 / 0.84 & $\approx$1   & collapsed \\
+SIGReg (fixed)   & 0.49 / 0.85 & $\approx$1.5 & collapsed \\
+Predict the mean & 0.77 / 0.86 & --           & reference \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Collapse also grows with training time. At 8 epochs and batch 16, the unregularized model still reached 0.15 on $\alpha$; by epoch 30 it was close to the mean predictor. Taken together, these observations suggested that on this dataset the relevant failure is a lack of \emph{multi-dimensional diversity between clips}, and that a criterion should act on the clip-level vector directly.
+
+%=====================================================================
+\section{Method: TrajReg}
+\label{sec:method}
+%=====================================================================
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/fig1_method.pdf}
+\caption{Training with TrajReg. The context and target windows of each clip are encoded with the same encoder. The usual JEPA prediction loss and patch-level VICReg are kept unchanged. TrajReg mean-pools both feature maps over space and time and regularizes the first $k$ channels of the pooled vectors. It uses no labels and does not change the probe.}
+\label{fig:method}
+\end{figure*}
+
+\textbf{Intuition.} The two windows of a training pair come from the same simulation. The flow changes between them, but $\alpha$ and $\zeta$ do not. A representation that captures the parameters should therefore contain a component that is stable across the two windows and different from one simulation to the next. The prediction loss alone has little reason to produce such a component, because quantities that never change are exactly the ones that do not need to be predicted. TrajReg reserves a small block of channels for this purpose and constrains only their statistics. It does not tell the network what to store there.
+
+\textbf{Notation.} For a batch of $B$ clips, let $c_i$ and $t_i\in\mathbb{R}^k$ be the first $k$ channels of the pooled context and target embeddings, $\mathrm{pool}(f(x_i))_{1:k}$ and $\mathrm{pool}(f(y_i))_{1:k}$, where pooling averages over all spatial and temporal positions. Let $S\in\mathbb{R}^{2B\times k}$ stack all $c_i$ and $t_i$, and let $\bar S$ be its column-centred version.
+
+\textbf{Agreement.} The block should be the same for the past and future of a clip. To prevent the network from satisfying this by shrinking the block, we normalize by the total spread in the batch:
+\begin{equation}
+\LA = \frac{\frac{1}{B}\sum_i \|c_i - t_i\|^2}{\frac{1}{2B}\sum_{r}\|\bar S_r\|^2 + \epsilon}.
+\label{eq:LA}
+\end{equation}
+
+\textbf{Variance.} Each channel of the block must vary across clips. As in VICReg we use a hinge on the standard deviation,
+\begin{equation}
+\Lvar = \frac{1}{k}\sum_{j=1}^{k}\max\!\left(0,\ \gamma - \sqrt{\mathrm{Var}(S_{:,j}) + \epsilon}\right).
+\label{eq:Lvar}
+\end{equation}
+This is the term that rules out the trivial solution. Unlike SIGReg's statistic, its gradient is largest exactly at the collapsed point.
+
+\textbf{Decorrelation.} The channels should not be copies of one another, so that the block spans several directions rather than one. With $C = \bar S^\top \bar S/(2B-1)$,
+\begin{equation}
+\Lcov = \frac{1}{k}\sum_{j\neq l} C_{jl}^2.
+\label{eq:Lcov}
+\end{equation}
+
+\textbf{Full objective.} TrajReg is added on top of the existing objective, so that the only difference from the VICReg baseline is the new term:
+\begin{equation}
+\begin{aligned}
+\mathcal{L} = {} & \Lpred + \mathcal{L}_{\text{VICReg, patch}} \\
+ & + \beta\left(w_A\LA + w_{\mathrm{var}}\Lvar + w_{\mathrm{cov}}\Lcov\right).
+\end{aligned}
+\label{eq:full}
+\end{equation}
+We use $k=8$, $\gamma=1$, $\beta=1$, $w_{\mathrm{var}}=1$ and $w_{\mathrm{cov}}=0.04$, following VICReg's ratio between the two terms. The choice of $k$ is tied to the batch: a $k\times k$ covariance cannot be estimated meaningfully from far fewer samples than channels. We compare $w_A=1$ (full TrajReg) with $w_A=0$, which we call \emph{TrajReg-wA0}. All terms are computed in 32-bit precision. A reference implementation with unit tests is in \texttt{trajreg.py}. Starting from a collapsed batch, minimizing TrajReg alone restores a per-channel standard deviation of about 1 within a few hundred Adam steps, which confirms that the gradients behave as intended.
+
+%=====================================================================
+\section{Experiments and Results}
+\label{sec:results}
+%=====================================================================
+
+\subsection{Batch size and a first round at 8 epochs}
+
+Since every term of TrajReg is a batch statistic, we first checked whether the default batch of 8 was limiting. It was: TrajReg trained for 8 epochs at batch 16 reached a mean-pooled linear MSE of about 0.22, against about 0.31 for 30 epochs at batch 8. A 32-clip batch did not fit on the 40\,GB A100 for this model, so all following comparisons use batch 16, and all baselines were retrained at that batch size. In this first round, with plain mean pooling, TrajReg-wA0, VICReg and full TrajReg scored 0.225 / 0.230, 0.223 / 0.254 and 0.233 / 0.256 (linear / kNN). The three methods were close on the linear probe, with TrajReg-wA0 clearly ahead on kNN. These differences were small, and most of the error came from $\zeta$, which led us to look more carefully at the evaluation pipeline (\cref{sec:pooling}).
+
+\subsection{Main comparison}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig2_main_results.pdf}
+\caption{Validation MSE (mean over $\alpha$ and $\zeta$, lower is better) with the final 872-d parameter-free summary, applied identically to every encoder. TrajReg-wA0 has the lowest kNN error and ties an untrained encoder on the linear probe. All trained models use batch 16. The fixed SIGReg run was not exported with kNN scores.}
+\label{fig:main}
+\end{figure*}
+
+\Cref{tab:main} and \cref{fig:main} compare all encoders with two parameter-free summaries of the feature map (described in \cref{sec:pooling}). With the 736-d summary, TrajReg-wA0 is the best encoder on both probes, and it is the only trained encoder that beats the untrained control. With the final 872-d summary, it ties the untrained encoder on the linear probe (0.0504 vs.\ 0.0503) and keeps the best kNN error (0.138 vs.\ 0.147). Every baseline, including VICReg, sits around 0.063 on the linear probe. Measured against VICReg, TrajReg-wA0 lowers the linear error by about 20\%.
+
+\begin{table}[t]
+\caption{Validation MSE from \texttt{score.py} (mean over $\alpha$, $\zeta$; linear / kNN). TrajReg models are trained for 8 epochs at batch 16. ``--'' means not evaluated with that summary.}
+\label{tab:main}
+\centering\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lcc}
+\toprule
+Encoder & 736-d summary & 872-d summary \\
+\midrule
+TrajReg-wA0 (ours)          & \best{0.069} / \best{0.132} & \best{0.050} / \best{0.138} \\
+TrajReg, full ($w_A{=}1$)   & 0.077 / 0.139 & -- \\
+Untrained encoder           & 0.079 / 0.146 & \best{0.050} / 0.147 \\
+VICReg (batch 16)           & 0.093 / 0.158 & 0.063 / 0.144 \\
+VICReg (batch 8, 30 ep.)    & 0.097 / 0.195 & -- \\
+SIGReg, fixed               & -- & 0.059 / -- \\
+No regularization           & -- & 0.063 / 0.211 \\
+SIGReg                      & -- & 0.063 / 0.238 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{$\alpha$ is solved; $\zeta$ decides the ranking.} For our final model the validation error is 0.0022 on $\alpha$ and 0.099 on $\zeta$. With the 736-d summary it was 0.007 and 0.130. Every non-collapsed encoder recovers $\alpha$ to within a few thousandths, so differences between methods come almost entirely from $\zeta$, the degree of orientational alignment.
+
+\textbf{Test set.} Our submitted file (TrajReg-wA0, 872-d summary) scores 0.0587 linear and 0.1843 kNN on the test split. The backup file with the 736-d summary scored 0.0806 linear ($\alpha$ 0.015, $\zeta$ 0.146) and 0.182 kNN. The gap between validation and test is consistent with having selected among several summaries on the same validation set.
+
+\subsection{Ablation: the agreement term}
+
+Removing the agreement term improved the score in every setting we tried (0.225 vs.\ 0.233 with mean pooling, 0.069 vs.\ 0.077 with the 736-d summary). This was not what we expected, so we looked at collapse diagnostics logged on 16 fixed validation trajectories at the end of the 30-epoch runs (\cref{tab:wA}).
+
+\begin{table}[t]
+\caption{Collapse diagnostics at epoch 30 on 16 fixed validation trajectories. ``Between share'' is the fraction of embedding variance that lies between trajectories. Probe MSE: \texttt{score.py} validation, 736-d summary, linear.}
+\label{tab:wA}
+\centering\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lccccc}
+\toprule
+Run & Between & RankMe & Top-eig & Dead & Probe \\
+\midrule
+$w_A{=}1$, seed 0 & 0.77 & 12.0 & 0.36 & 0 & 0.085 \\
+$w_A{=}1$, seed 2 & 0.76 & 13.2 & 0.36 & 0 & -- \\
+$w_A{=}0$, seed 0 & 0.37 & 20.6 & 0.37 & 0 & 0.087 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The agreement term does what it is designed to do: it doubles the share of variance that separates trajectories (0.77 vs.\ 0.37), and the effect is reproducible across seeds. Neither variant has dead dimensions. But the agreement term also lowers the effective rank from about 21 to about 12, and a block-wise probe (separate probes on the reserved block and on the remaining channels) showed that it concentrates $\alpha$ in the reserved channels while making $\zeta$ harder to read out. Our interpretation is that with $k=8$ channels and a strong pull toward temporal agreement, the reserved block fills up with the most stable, most easily separable factor, which is $\alpha$, and the rest of the representation becomes less diverse. The variance and covariance terms alone, applied at the clip level, keep more directions alive, and that matters more for $\zeta$.
+
+\subsection{Training longer makes things worse}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/fig3_val_vs_epoch.pdf}
+\caption{Validation linear MSE (736-d summary) against epochs trained. Checkpoints of the 30-epoch runs get worse after the first few epochs and end above the untrained encoder (dashed). The 8-epoch run, whose learning-rate schedule completes in 8 epochs, is the best checkpoint we found.}
+\label{fig:epochs}
+\end{figure}
+
+\Cref{fig:epochs} shows checkpoints from the 30-epoch runs. Early checkpoints are good (0.073 after 6 epochs), but the error rises to 0.086--0.089 by the middle of training and never recovers. A second seed ends at 0.082, and full TrajReg follows the same trend. By the end of training, every 30-epoch TrajReg checkpoint is worse than the untrained encoder. The 8-epoch run is better than the epoch-8 checkpoint of the 30-epoch run (0.069 vs.\ 0.074), which suggests that the completed learning-rate decay helps as well. We see the same trend for the baselines: the unregularized model loses most of its $\alpha$ information between epoch 8 and epoch 30 (\cref{sec:diagnosis}). We think the prediction objective gradually specializes the encoder toward the evolving flow, which is what it needs to predict, and away from static texture statistics, which carry $\zeta$. We did not test this hypothesis directly.
+
+\subsection{Seeds}
+
+The epoch-7 checkpoints of two other TrajReg-wA0 seeds score 0.0514 and 0.0519 with the 872-d summary, against 0.0504 for the submitted model. These come from runs on the 30-epoch schedule, so they are not exact replicates, but they suggest a seed-to-seed spread of about $\pm0.001$, small compared with the gap to the baselines (0.013) and larger than the gap to the untrained encoder on the linear probe.
+
+%=====================================================================
+\section{How the Feature Map is Summarized Matters}
+\label{sec:pooling}
+%=====================================================================
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/fig4_pooling.pdf}
+\caption{Effect of the parameter-free summary on validation linear MSE for three encoders. The richer summaries help every encoder, including an untrained one. The untrained encoder was not evaluated with last-stage mean pooling.}
+\label{fig:pooling}
+\end{figure}
+
+The course protocol fixes the probes but not how the frozen feature map is turned into a vector of at most 1{,}024 numbers. Mean pooling of the last stage throws away the spatial \emph{spread} of each channel, and $\zeta$, which describes how strongly the rods align, is largely a texture property. We therefore compared several summaries. All are parameter-free, use no labels, are computed from each window's own activations, and are applied identically to every encoder. Course staff confirmed that this is allowed as long as nothing is learned.
+
+\begin{itemize}
+\item \textbf{128-d}: spatial mean of the last stage (the original protocol).
+\item \textbf{736-d}: spatial mean and standard deviation of every channel at every one of the 5 stages (368 channels in total).
+\item \textbf{872-d}: means and log standard deviations of every stage, plus the upper triangle of the $16\times16$ channel covariance of the first stage (136 values), in the spirit of Gram-matrix texture descriptors \citep{gatys2015texture}.
+\end{itemize}
+
+\Cref{fig:pooling} shows the effect. Going from 128 to 736 numbers cuts the error of TrajReg-wA0 from 0.225 to 0.069 and that of VICReg from 0.264 to 0.093; most of the gain is on $\zeta$. The 872-d summary brings TrajReg-wA0 to 0.050. \Cref{tab:pool} lists the other summaries we tried. Adding the first-stage covariance helps the untrained encoder exactly as much as the trained one, which is expected, since the first stage changes little during training. Correlations from the last stage, the one most shaped by training, made things worse at 24 channels (0.075). Combined with the 872-d summary at 16 channels they gave 0.0498, but helped the untrained encoder more (0.0476), so we did not switch. Our rule, fixed in advance, was to switch only for a validation gain of at least 0.003 that the untrained encoder did not share.
+
+\begin{table}[t]
+\caption{Summary variants for TrajReg-wA0 (8 ep.) and the untrained encoder. Validation linear MSE. ``cov. is the channel covariance of a stage; ``corr. the channel correlations of the first 16 or 24 channels of the last stage.}
+\label{tab:pool}
+\centering\small
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{lccc}
+\toprule
+Summary & Dims & Ours & Untrained \\
+\midrule
+all-stage mean + std                  & 736 & 0.069  & 0.079 \\
+\quad + stage-1 cov.            & 872 & 0.054  & -- \\
+mean + log-std + stage-1 cov.  & 872 & \best{0.0504} & 0.0503 \\
+\quad + last-stage corr.\ (16)   & 992 & 0.0498 & 0.0476 \\
+mean + log-std + last corr.\ (24) & 1012 & 0.075 & -- \\
+stage-2--5 means + stage-1,2 cov.     & 1016 & 0.054  & -- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+We want to be clear about what this section does and does not show. The summary is not part of our regularizer, and we report the original 128-d numbers next to it. What it shows is that the information about $\zeta$ was present in all of these encoders and was being discarded by the evaluation. It also shows that much of that information is available from an untrained convolutional network, consistent with the long-known strength of random convolutional features \citep{jarrett2009best}.
+
+%=====================================================================
+\section{Discussion}
+\label{sec:discussion}
+%=====================================================================
+
+\textbf{Rank is not the same as usefulness.} VICReg avoids rank collapse (RankMe of about 17 at batch 16), yet under the same evaluation it is worse than an untrained encoder at recovering $\zeta$. RankMe tells us whether embeddings vary; only the probes tell us whether the variation encodes the physics. We think this kind of \emph{informational} collapse is the main failure on this dataset, and the main thing a criterion has to address.
+
+\textbf{What TrajReg contributes.} Moving the variance and covariance constraints from patches to pooled clips is what helped. TrajReg-wA0 is the best trained encoder in every comparison we ran and the only one that beat the untrained control with the 736-d summary. The agreement term, the most ``physical'' part of our design, increases between-trajectory separation as intended but hurts $\zeta$. In hindsight, that is a useful negative result: enforcing invariance on a small block pulls in the single easiest invariant, and the loss of diversity elsewhere outweighs it.
+
+\textbf{Limitations.} Most configurations were trained with a single seed, and our seed estimate comes from checkpoints on a different schedule. With the final summary, an untrained encoder ties us on the linear probe, so our linear-probe advantage over random features is not established. We tried several summaries on the validation set, which inflates the validation score; the test score (0.059 vs.\ 0.050) reflects this. We did not tune $k$, $\beta$ or $\gamma$, and we could not train at batch 32. Finally, the trend that longer training hurts held for every method, so our conclusions are specific to short schedules.
+
+\textbf{Future work.} Three directions follow directly from our results: applying the clip-level hinge to all 128 channels rather than a reserved block, which is now feasible at batch 16; testing whether the agreement term helps when it is restricted to fewer channels or annealed; and making the prediction objective itself less hostile to static information, for example by predicting further into the future.
+
+%=====================================================================
+\section*{Statement of Contributions}
+%=====================================================================
+
+\textbf{Aayan Ebrahim} set up training on the cluster, trained the baselines and most TrajReg runs, fixed the warm-up and requeue issues, and built the block-wise probe. \textbf{Aditi Adhikari} built the evaluation and diagnostics pipeline (linear and kNN probes, RankMe, eigenvalue spectra, between-clip variance), analyzed the baselines, and ran additional seeds. \textbf{Fahad Abdul Rauf} designed TrajReg, wrote its implementation and unit tests, planned the ablations, and ran the 30-epoch, seed and export experiments, including the comparison of parameter-free summaries. All three of us discussed the results and wrote this report together. \textcolor{red}{[Team: check that each list matches what you did.]}
+
+\textbf{Use of LLMs.} We used an LLM assistant (Claude, by Anthropic) for help with debugging cluster jobs, writing parts of the embedding-export script, producing figures, and editing the text of this report. The research question, the design of TrajReg, the experimental decisions and the interpretation of the results are our own. Every number in this report comes from our training and evaluation logs.
+
+\bibliography{references}
+\bibliographystyle{icml2026}
+
+\newpage
+\appendix
+\onecolumn
+%=====================================================================
+\section{Reproducibility Checklist}
+%=====================================================================
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{p{0.22\textwidth}>{\raggedright\arraybackslash}p{0.72\textwidth}}
+\toprule
+Item & Details \\
+\midrule
+Code & Repository \texttt{AditiAdhikari05/anti-collapse-criterion}. TrajReg training: branch \texttt{aayan/trajreg}. Export, scoring and this report: branch \texttt{final-report}. \texttt{git diff main...final-report} shows every change to the provided codebase. \\
+Seeds & Seed 0 for all main runs; seeds 1, 2, 3 and 11--13 for replicates, set through the \texttt{SEED} environment variable read by \texttt{scripts/train.slurm}. \\
+Configuration & \texttt{train\_activematter\_fall26.yaml} with overrides \texttt{train.batch\_size=16}, \texttt{train.num\_epochs=8}, \texttt{++train.warmup\_fix\_epochs=1}, \texttt{++model.trajreg=true}, \texttt{++train.trajreg\_w\_A=0}, \texttt{++train.collapse\_diag=true}. \\
+Experiment tracking & Training losses, each TrajReg term and per-epoch collapse diagnostics on 16 fixed validation trajectories are logged by the training script. \textcolor{red}{[Add W\&B project link.]} \\
+Evaluation & Official \texttt{score.py}, unchanged. Embeddings exported with \texttt{scripts/export\_embeddings.py}; command lines are in \texttt{REPRODUCE.md}. \\
+Compute & One NVIDIA A100 (40\,GB) per run on the NYU Burst cluster. About 22 minutes per epoch at batch 16: roughly 3 GPU-hours for an 8-epoch run and 11 for a 30-epoch run. Exports run on CPU or one GPU, about 1 hour per checkpoint. \textcolor{red}{[Total GPU-hours from \texttt{sacct}; see \texttt{REPRODUCE.md}.]} \\
+Test-set use & Scored twice in total: the backup and the final file. All selection on validation. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Hyperparameters}
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{llp{0.55\textwidth}}
+\toprule
+Symbol & Value & Note \\
+\midrule
+$k$ & 8 & reserved pooled channels \\
+$\gamma$ & 1.0 & target standard deviation, as in VICReg \\
+$w_A,\ w_{\mathrm{var}},\ w_{\mathrm{cov}}$ & $\{0,1\}$, 1.0, 0.04 & $w_A=0$ for TrajReg-wA0 \\
+$\beta$ & 1.0 & overall TrajReg weight \\
+$\epsilon$ & $10^{-4}$ & numerical stability \\
+Batch / effective batch & 16 / 256 & gradient accumulation \\
+Epochs & 8 (main), 30 (schedule study) & \\
+Frames & 4 context, 4 target & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\end{document}

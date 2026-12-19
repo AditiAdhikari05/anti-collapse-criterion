@@ -23,16 +23,18 @@ Pooling variants (all parameter-free, encoder frozen, no labels used):
     meanstd     last stage, spatial mean + std                256
     ms_mean     every stage, spatial mean, concatenated       368
     ms_meanstd  every stage, spatial mean + std               736
-    ms_meanstd_pca64 / _pca128   top PCs of ms_meanstd, PCA fit on train only
+    ms_meanlogstd, *_cs (coarse-scale std), *_gram0 (stage-1 channel covariance): see pooled()
 """
 
 import argparse
 import os
+import resource
 from pathlib import Path
 
 import h5py
 import numpy as np
 import torch
+import torch.nn.functional as F
 from torch.utils.data import DataLoader
 
 import sys
@@ -78,15 +80,76 @@ def stage_outputs(enc, x):
     return outs
 
 
-def pooled(outs):
+def pooled(outs, want=None):
+    """Pooling variants. Every one is parameter-free, uses only this window's own encoder
+    activations, and stays <= 1024 dims. Only the variants in `want` are computed."""
     f = lambda t: t.flatten(2)  # B, C, H*W
-    last = f(outs[-1])
-    return {
-        "mean": last.mean(-1),
-        "meanstd": torch.cat([last.mean(-1), last.std(-1)], 1),
-        "ms_mean": torch.cat([f(o).mean(-1) for o in outs], 1),
-        "ms_meanstd": torch.cat([f(o).mean(-1) for o in outs] + [f(o).std(-1) for o in outs], 1),
+    cache = {}
+
+    def get(name):
+        if name not in cache:
+            cache[name] = PARTS[name]()
+        return cache[name]
+
+    def gram(t, k=None, corr=False):
+        """Channel covariance (or correlation, off-diagonal only) over spatial positions."""
+        x = f(t)[:, :k] if k else f(t)
+        x = x - x.mean(-1, keepdim=True)
+        c = torch.bmm(x, x.transpose(1, 2)) / x.shape[-1]
+        del x
+        if corr:
+            d = torch.sqrt(torch.diagonal(c, dim1=1, dim2=2).clamp_min(1e-12))
+            c = c / d[:, :, None] / d[:, None, :]
+        i = torch.triu_indices(c.shape[1], c.shape[1], offset=1 if corr else 0)
+        return c[:, i[0], i[1]].clone()
+
+    ssqrt = lambda t: torch.sign(t) * torch.sqrt(t.abs())
+    PARTS = {
+        "means": lambda: [f(o).mean(-1) for o in outs],                       # 368
+        "stds": lambda: [f(o).std(-1) for o in outs],                         # 368
+        "logstds": lambda: [torch.log(v + 1e-6) for v in get("stds")],
+        # spread after 2x2 average pooling, stages 4-5 (256): how far patterns stay correlated
+        "coarse": lambda: [f(F.avg_pool2d(o, 2)).std(-1, unbiased=False) for o in outs[3:]],
+        "logcoarse": lambda: [torch.log(v + 1e-6) for v in get("coarse")],
+        "gram0": lambda: gram(outs[0]),                                       # 136
+        "gram1": lambda: gram(outs[1]),                                       # 528
+        "corrL24": lambda: gram(outs[-1], k=24, corr=True),                   # 276 (last, most trained stage)
+        "corrL16": lambda: gram(outs[-1], k=16, corr=True),                   # 120
     }
+    cat = lambda parts: torch.cat(parts, 1)
+    last = lambda: f(outs[-1])
+    VARIANTS = {
+        "mean": lambda: last().mean(-1),
+        "meanstd": lambda: cat([last().mean(-1), last().std(-1)]),
+        "ms_mean": lambda: cat(get("means")),
+        "ms_meanstd": lambda: cat(get("means") + get("stds")),                        # 736: first submission
+        "ms_meanlogstd": lambda: cat(get("means") + get("logstds")),                  # 736
+        "ms_meanstd_cs": lambda: cat(get("means") + get("stds") + get("coarse")),     # 992
+        "ms_meanlogstd_cs": lambda: cat(get("means") + get("logstds") + get("logcoarse")),
+        "ms_meanstd_gram0": lambda: cat(get("means") + get("stds") + [get("gram0")]),         # 872
+        "ms_meanlogstd_gram0": lambda: cat(get("means") + get("logstds") + [get("gram0")]),   # 872
+        "ms_mean_gram01": lambda: cat(get("means")[1:] + [get("gram0"), get("gram1")]),       # 1016
+        "ms_mean_gram01_ssqrt": lambda: cat(get("means")[1:] + [ssqrt(get("gram0")), ssqrt(get("gram1"))]),
+        "ms_meanlogstd_corrL24": lambda: cat(get("means") + get("logstds") + [get("corrL24")]),            # 1012
+        "ms_meanlogstd_gram0_corrL16": lambda: cat(get("means") + get("logstds") + [get("gram0"), get("corrL16")]),  # 992
+    }
+    return {v: fn() for v, fn in VARIANTS.items() if not want or v in want}
+
+
+def make_dataset(args, folder):
+    """The loader's data_dir convention varies; try the likely roots until one finds windows."""
+    root = Path(args.data)
+    tries = [root, root / "data", root / "active_matter", root / "active_matter" / "data", root.parent]
+    for d in tries:
+        try:
+            ds = WellDatasetForJEPA(data_dir=str(d), num_frames=args.num_frames, split=folder,
+                                    resolution=(args.resolution, args.resolution), stride=1, noise_std=0.0)
+        except (IndexError, FileNotFoundError, ValueError):
+            continue
+        if len(ds) > 0:
+            print(f"  loader data_dir = {d}", flush=True)
+            return ds
+    raise SystemExit(f"no {folder} windows found under any of {[str(t) for t in tries]}")
 
 
 def labels_of(path, cache={}):
@@ -105,13 +168,14 @@ def main():
     ap.add_argument("--resolution", type=int, default=224)
     ap.add_argument("--dims", type=int, nargs="+", default=[16, 32, 64, 128, 128])
     ap.add_argument("--blocks", type=int, nargs="+", default=[3, 3, 3, 9, 3])
-    ap.add_argument("--batch-size", type=int, default=32)
-    ap.add_argument("--workers", type=int, default=min(16, os.cpu_count() or 4))
+    ap.add_argument("--batch-size", type=int, default=16)
+    ap.add_argument("--variants", nargs="+", default=None, help="only write these pooling variants")
+    ap.add_argument("--workers", type=int, default=2)
     args = ap.parse_args()
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     if device.type == "cpu":
-        torch.set_num_threads(max(1, (os.cpu_count() or 4) - args.workers))
+        torch.set_num_threads(max(1, min(8, len(os.sched_getaffinity(0)) - args.workers)))  # CPUs Slurm gave us
     print("device:", device, flush=True)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -125,14 +189,14 @@ def main():
     feats = {n: {} for n in encs}          # name -> variant -> split -> array
     ys, ids = {}, {}
     for split, folder in SPLITS.items():
-        ds = WellDatasetForJEPA(data_dir=args.data, num_frames=args.num_frames, split=folder,
-                                resolution=(args.resolution, args.resolution), stride=1, noise_std=0.0)
+        ds = make_dataset(args, folder)
         print(f"[{split}] {len(ds)} windows", flush=True)
         ids[split] = [f"{Path(fn).name}:{int(o)}:{int(t)}" for fn, o, t in ds.index]
-        files = {p.name: str(p) for p in (Path(args.data) / "data" / folder).rglob("*.h*5")}
+        files = {p.name: str(p) for p in Path(args.data).rglob("*.h*5") if folder in p.parts}
         ys[split] = np.array([labels_of(files[Path(fn).name]) for fn, _, _ in ds.index], dtype=np.float64)
         loader = DataLoader(ds, batch_size=args.batch_size, shuffle=False, num_workers=args.workers,
-                            pin_memory=device.type == "cuda", drop_last=False)
+                            pin_memory=device.type == "cuda", drop_last=False,
+                            prefetch_factor=2 if args.workers > 0 else None)  # each sample is ~18 MB: keep RAM small
         acc = {n: {} for n in encs}
         seen = 0
         for bi, batch in enumerate(loader):
@@ -142,24 +206,20 @@ def main():
                 if bi == 0:  # sanity check: our stage walk equals the encoder's forward
                     ref = enc(x)
                     assert torch.allclose(ref.reshape(outs[-1].shape), outs[-1], atol=1e-4), "forward mismatch"
-                for v, t in pooled(outs).items():
-                    acc[n].setdefault(v, []).append(t.float().cpu().numpy())
+                for v, t in pooled(outs, args.variants).items():
+                    acc[n].setdefault(v, []).append(t.float().cpu().numpy().copy())
+                del outs
             seen += len(x)
+            del x, batch
             if bi % 50 == 0:
-                print(f"  {split} {seen}/{len(ds)}", flush=True)
+                rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e6
+                kids = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / 1e6
+                print(f"  {split} {seen}/{len(ds)}  peak RAM main {rss:.1f} GB, worker {kids:.1f} GB", flush=True)
         for n in encs:
             for v, chunks in acc[n].items():
                 feats[n].setdefault(v, {})[split] = np.concatenate(chunks)
 
     for n in encs:
-        # PCA variants of ms_meanstd, fit on train only
-        base = feats[n]["ms_meanstd"]
-        mu = base["train"].mean(0)
-        sd = base["train"].std(0) + 1e-8
-        _, _, vt = np.linalg.svd((base["train"] - mu) / sd, full_matrices=False)
-        for k in (64, 128):
-            feats[n][f"ms_meanstd_pca{k}"] = {s: ((base[s] - mu) / sd) @ vt[:k].T for s in SPLITS}
-
         for v, by_split in feats[n].items():
             path = out / f"{n}_{v}.npz"
             payload = {"num_frames": np.int64(args.num_frames)}
