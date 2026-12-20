@@ -38,7 +38,7 @@ VARIANTS="ms_meanlogstd_gram0" sbatch -p c12m85-a100-1 --gres=gpu:1 --mem=64G --
 ```
 The CPU partition (n2c48m24) caps at about 23.5 GB RAM, so heavy pooling variants run on a GPU node.
 
-## 3. Test (once, on the final file only)
+3. Test (run twice: the backup file and the final file; all selection on validation)
 ```bash
 python score.py --test --data /scratch/ae2417/data/active_matter NoCollapse.npz
 ```
