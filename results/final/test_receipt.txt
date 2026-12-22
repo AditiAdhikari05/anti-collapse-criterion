@@ -1,0 +1,1 @@
+receipt NoCollapse.npz  file 9f81539ba01d  score.py da90da7af110  F 4  d 872  linear 0.0587  kNN 0.1843

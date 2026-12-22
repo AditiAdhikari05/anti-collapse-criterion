@@ -2,7 +2,7 @@
 #SBATCH --job-name=export-emb
 #SBATCH --account=ds_ga_1008_002-2026fa
 #SBATCH --partition=n2c48m24
-#SBATCH --cpus-per-task=48
+#SBATCH --cpus-per-task=16
 #SBATCH --time=08:00:00
 #SBATCH --requeue
 #SBATCH --open-mode=append
@@ -16,6 +16,7 @@
 
 set -euo pipefail
 source "$SLURM_SUBMIT_DIR/scripts/cluster_env.sh"   # same environment as train.slurm (run_in_env)
+export MALLOC_ARENA_MAX=2   # stops glibc from fragmenting RAM across many threads
 cd "$SLURM_SUBMIT_DIR"
 
 OUT=/scratch/$USER/embeddings
@@ -25,10 +26,13 @@ for c in "$@"; do CKPTS+=(--ckpt "$c"); done
 
 echo "export job $SLURM_JOB_ID on $(hostname), $(date)"
 run_in_env python scripts/export_embeddings.py --data "$DATA" --out "$OUT" \
-    --workers 16 --batch-size 32 "${CKPTS[@]}"
+    --workers 2 --batch-size 8 --num-frames "${NUM_FRAMES:-4}" ${VARIANTS:+--variants $VARIANTS} "${CKPTS[@]}"
 
 echo "=== VAL scores (lower is better) ==="
 files=()
-for c in "$@"; do files+=("$OUT/${c%%=*}"_*.npz); done
+for c in "$@"; do
+    if [ -n "${VARIANTS:-}" ]; then for v in $VARIANTS; do files+=("$OUT/${c%%=*}_$v.npz"); done
+    else files+=("$OUT/${c%%=*}"_*.npz); fi
+done
 run_in_env python score.py --data "$DATA" "${files[@]}"
 echo "finished $(date)"
